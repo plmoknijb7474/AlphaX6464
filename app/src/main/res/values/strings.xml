@@ -1,0 +1,3 @@
+<resources>
+    <string name="accessibility_service_description">يراقب تغيّر محتوى Chrome لاكتشاف طلبات التحقق التي تحتاج تدخلاً بشرياً. لا يحل CAPTCHA ولا ينقر تلقائياً.</string>
+</resources>
