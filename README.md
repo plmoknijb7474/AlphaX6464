@@ -1,3 +1,7 @@
+# AlphaX6464
+
+--- LOCAL PROJECT README ---
+
 # Survey Agent Android — Phase 1
 
 Starter Android Studio project using Kotlin + Jetpack Compose.
