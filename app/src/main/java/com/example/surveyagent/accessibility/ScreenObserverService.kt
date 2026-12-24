@@ -50,7 +50,7 @@ class ScreenObserverService : AccessibilityService() {
                 takeScreenshot(
                     Display.DEFAULT_DISPLAY,
                     mainExecutor,
-                    object : TakeScreenshotCallback() {
+                    object : TakeScreenshotCallback {
                         override fun onSuccess(screenshot: ScreenshotResult) {
                             try {
                                 val hardwareBuffer = screenshot.hardwareBuffer
