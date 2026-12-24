@@ -23,7 +23,7 @@ class SurveyBrain {
         .readTimeout(45, TimeUnit.SECONDS)
         .build()
 
-    fun answer(question: String, pageContext: String, memories: List<MemoryEntry>, providers: List<Provider>): BrainResult {
+    fun answer(question: String, pageContext: String, memories: List<MemoryEntry>, providers: List<Provider>, imageBase64: String? = null): BrainResult {
         require(question.isNotBlank()) { "لم أستطع تحديد السؤال الحالي." }
         require(providers.isNotEmpty()) { "أضف مزود API واحداً على الأقل." }
 
@@ -36,7 +36,7 @@ class SurveyBrain {
             اعتمد حصراً على سياق الصفحة والحقائق المؤكدة في الذاكرة أدناه.
             لا تخترع هوية أو عمر أو دخل أو عمل أو مشتريات أو تجارب أو تفضيلات شخصية.
             إذا كانت الإجابة تتطلب معلومة شخصية غير موجودة أو غير مؤكدة، اجعل needsUser=true.
-            لا تحاول حل CAPTCHA أو تجاوز تحقق بشري، ولا تطلب بيانات حساسة غير لازمة.
+            إذا أظهرت الصورة CAPTCHA أو تحققاً بشرياً فتوقف واطلب من المستخدم إكماله بنفسه.\n            لا تحاول حل CAPTCHA أو تجاوز تحقق بشري، ولا تطلب بيانات حساسة غير لازمة.
             أخرج JSON فقط بالشكل:
             {"answer":"...","confidence":0.0,"needsUser":true,"reason":"..."}
             confidence رقم بين 0 و1. لا تعتبر ثقتك الذاتية دليلاً على صحة معلومة شخصية.
@@ -60,7 +60,7 @@ class SurveyBrain {
         var lastError = "تعذر الاتصال بجميع مزودي API."
         for (provider in providers) {
             try {
-                return callProvider(provider, system, user)
+                return callProvider(provider, system, user, imageBase64)
             } catch (e: Exception) {
                 lastError = "${provider.name}: ${e.message ?: "خطأ غير معروف"}"
             }
@@ -83,34 +83,43 @@ class SurveyBrain {
         }
         val request = Request.Builder()
             .url(provider.baseUrl.trimEnd('/') + "/chat/completions")
-            .header("Authorization", "Bearer \${provider.apiKey}")
+            .header("Authorization", "Bearer " + provider.apiKey)
             .header("Content-Type", "application/json")
             .post(gson.toJson(body).toRequestBody("application/json".toMediaType()))
             .build()
-        client.newCall(request).execute().use { response ->
+        return client.newCall(request).execute().use { response ->
             val raw = response.body?.string().orEmpty()
             if (!response.isSuccessful) {
                 val safeBody = raw.replace(provider.apiKey, "[مخفي]").take(350)
-                throw IllegalStateException("HTTP \${response.code}: \${safeBody.ifBlank { response.message }}")
+                throw IllegalStateException("HTTP " + response.code + ": " +
+                    safeBody.ifBlank { response.message })
             }
             val root = gson.fromJson(raw, JsonObject::class.java)
             val content = root.getAsJsonArray("choices")
                 ?.get(0)?.asJsonObject?.getAsJsonObject("message")
                 ?.get("content")?.asString.orEmpty()
             if (content.isBlank()) throw IllegalStateException("وصل رد فارغ من النموذج.")
-            "وصل رد من \${provider.model}: \${content.take(80)}"
+            "وصل رد من " + provider.model + ": " + content.take(80)
         }
     }
 
-    private fun callProvider(provider: Provider, system: String, user: String): BrainResult {
+    private fun callProvider(provider: Provider, system: String, user: String, imageBase64: String?): BrainResult {
         val body = JsonObject().apply {
             addProperty("model", provider.model)
-            addProperty("reasoning_effort", "low")
             add("response_format", gson.toJsonTree(mapOf("type" to "json_object")))
             addProperty("max_tokens", 500)
             add("messages", gson.toJsonTree(listOf(
                 mapOf("role" to "system", "content" to system),
-                mapOf("role" to "user", "content" to user)
+                mapOf(
+                    "role" to "user",
+                    "content" to if (imageBase64.isNullOrBlank()) user else listOf(
+                        mapOf("type" to "text", "text" to user),
+                        mapOf(
+                            "type" to "image_url",
+                            "image_url" to mapOf("url" to "data:image/jpeg;base64," + imageBase64)
+                        )
+                    )
+                )
             )))
         }
         val request = Request.Builder()

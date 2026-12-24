@@ -94,7 +94,7 @@ class FloatingOverlayService : Service() {
             return
         }
 
-        val question = extractQuestion(page)
+        val question = extractQuestion(page).ifBlank { "اقرأ السؤال الظاهر في صورة الشاشة وحدد سؤالاً واحداً فقط." }
         val memoryStore = AnswerMemoryStore(this)
         val memories = memoryStore.findRelevant(question)
         val gate = SurveySafetyGate.inspect(page, question, memories.isNotEmpty())
@@ -111,8 +111,17 @@ class FloatingOverlayService : Service() {
                 val providerStore = ProviderStore(this@FloatingOverlayService)
                 val activeId = providerStore.activeProviderId()
                 val providers = providerStore.load().sortedBy { if (it.id == activeId) 0 else 1 }
+                resultText?.text = "جارٍ التقاط صورة الشاشة وتحليل السؤال..."
+                val screenshotBase64 = withContext(Dispatchers.Main) {
+                    overlay?.alpha = 0f
+                    try {
+                        service?.captureScreenJpegBase64()
+                    } finally {
+                        overlay?.alpha = 1f
+                    }
+                }
                 val result = withContext(Dispatchers.IO) {
-                    SurveyBrain().answer(question, page, memories, providers)
+                    SurveyBrain().answer(question, page, memories, providers, screenshotBase64)
                 }
                 val normalizedAnswer = normalize(result.answer)
                 val exactConfirmedMatch = memories.any {

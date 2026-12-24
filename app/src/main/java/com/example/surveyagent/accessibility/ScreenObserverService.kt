@@ -6,6 +6,12 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Intent
 import android.os.Build
+import android.graphics.Bitmap
+import android.hardware.HardwareBuffer
+import android.util.Base64
+import android.view.Display
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlin.coroutines.resume
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.core.app.NotificationCompat
@@ -32,6 +38,70 @@ class ScreenObserverService : AccessibilityService() {
         createNotificationChannel()
     }
 
+
+    /**
+     * Captures one screenshot only after the user presses Analyze.
+     * Available on Android 11+; returns a compressed JPEG Base64 string.
+     */
+    suspend fun captureScreenJpegBase64(): String? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
+        return suspendCancellableCoroutine { continuation ->
+            try {
+                takeScreenshot(
+                    Display.DEFAULT_DISPLAY,
+                    mainExecutor,
+                    object : TakeScreenshotCallback() {
+                        override fun onSuccess(screenshot: ScreenshotResult) {
+                            try {
+                                val hardwareBuffer = screenshot.hardwareBuffer
+                                val hardwareBitmap = Bitmap.wrapHardwareBuffer(
+                                    hardwareBuffer,
+                                    screenshot.colorSpace
+                                )
+                                val bitmap = hardwareBitmap?.copy(Bitmap.Config.ARGB_8888, false)
+                                hardwareBuffer.close()
+                                if (bitmap == null) {
+                                    if (continuation.isActive) continuation.resume(null)
+                                    return
+                                }
+                                val maxDimension = 1440
+                                val scale = minOf(
+                                    1.0,
+                                    maxDimension.toDouble() / maxOf(bitmap.width, bitmap.height)
+                                )
+                                val scaled = if (scale < 1.0) {
+                                    Bitmap.createScaledBitmap(
+                                        bitmap,
+                                        (bitmap.width * scale).toInt().coerceAtLeast(1),
+                                        (bitmap.height * scale).toInt().coerceAtLeast(1),
+                                        true
+                                    )
+                                } else bitmap
+                                val bytes = java.io.ByteArrayOutputStream().use { output ->
+                                    scaled.compress(Bitmap.CompressFormat.JPEG, 76, output)
+                                    output.toByteArray()
+                                }
+                                if (scaled !== bitmap) scaled.recycle()
+                                bitmap.recycle()
+                                val encoded = if (bytes.size <= 2_000_000) {
+                                    Base64.encodeToString(bytes, Base64.NO_WRAP)
+                                } else null
+                                if (continuation.isActive) continuation.resume(encoded)
+                            } catch (_: Exception) {
+                                if (continuation.isActive) continuation.resume(null)
+                            }
+                        }
+
+                        override fun onFailure(errorCode: Int) {
+                            if (continuation.isActive) continuation.resume(null)
+                        }
+                    }
+                )
+            } catch (_: Exception) {
+                if (continuation.isActive) continuation.resume(null)
+            }
+        }
+    }
 
     fun readVisiblePageText(): String {
         val root = rootInActiveWindow ?: return ""
