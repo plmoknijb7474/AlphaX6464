@@ -38,8 +38,8 @@ class ScreenObserverService : AccessibilityService() {
         val out = StringBuilder()
         fun walk(node: AccessibilityNodeInfo?, depth: Int) {
             if (node == null || depth > 14 || out.length > 12000) return
-            node.text?.toString()?.takeIf { it.isNotBlank() }?.let { out.append(it).append('\\n') }
-            node.contentDescription?.toString()?.takeIf { it.isNotBlank() }?.let { out.append(it).append('\\n') }
+            node.text?.toString()?.takeIf { it.isNotBlank() }?.let { out.append(it).append('\n') }
+            node.contentDescription?.toString()?.takeIf { it.isNotBlank() }?.let { out.append(it).append('\n') }
             for (i in 0 until node.childCount.coerceAtMost(80)) walk(node.getChild(i), depth + 1)
         }
         walk(root, 0)
