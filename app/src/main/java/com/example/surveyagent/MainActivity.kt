@@ -21,9 +21,13 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.example.surveyagent.data.Provider
 import com.example.surveyagent.data.ProviderStore
+import com.example.surveyagent.ai.SurveyBrain
 import com.example.surveyagent.memory.AnswerMemoryStore
 import com.example.surveyagent.memory.MemoryEntry
 import com.example.surveyagent.overlay.FloatingOverlayService
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -47,7 +51,7 @@ private fun SurveyAgentHome(store: ProviderStore) {
     var activeProviderId by remember { mutableStateOf(store.activeProviderId() ?: providers.firstOrNull()?.id) }
     var name by remember { mutableStateOf("Google Gemini") }
     var baseUrl by remember { mutableStateOf("https://generativelanguage.googleapis.com/v1beta/openai") }
-    var model by remember { mutableStateOf("gemini-3.8-flash") }
+    var model by remember { mutableStateOf("gemini-3.5-flash-lite") }
     var apiKey by remember { mutableStateOf("") }
     var showForm by remember { mutableStateOf(false) }
     var memoryQuestion by remember { mutableStateOf("") }
@@ -55,6 +59,8 @@ private fun SurveyAgentHome(store: ProviderStore) {
     var memoryCount by remember { mutableIntStateOf(AnswerMemoryStore(context).all().count { it.source == "user_confirmed" }) }
     var generatedEntries by remember { mutableStateOf(AnswerMemoryStore(context).generated()) }
     var notice by remember { mutableStateOf("جاهز للإعداد") }
+    var apiTestBusy by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
 
     Scaffold(
         topBar = {
@@ -83,7 +89,7 @@ private fun SurveyAgentHome(store: ProviderStore) {
             item {
                 Card {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("المرحلة 1.4", style = MaterialTheme.typography.titleLarge)
+                        Text("Gemini 3.5 Flash-Lite · النسخة المحسّنة", style = MaterialTheme.typography.titleLarge)
                         Text("إدارة عدة مزوّدي API والتبديل بينها. المزود النشط يُجرّب أولاً، ثم ينتقل التطبيق لغيره عند فشل الاتصال.")
                         Text("يستخدم الإجابات المطابقة للذاكرة المؤكدة فقط للإدخال أو اختيار الخيار المطابق. لا يرسل الاستبيان ولا يتجاوز CAPTCHA.")
                         Text(notice, color = MaterialTheme.colorScheme.primary)
@@ -117,6 +123,31 @@ private fun SurveyAgentHome(store: ProviderStore) {
                             OutlinedTextField(model, { model = it }, label = { Text("Model ID") }, modifier = Modifier.fillMaxWidth())
                             OutlinedTextField(apiKey, { apiKey = it }, label = { Text("API Key") }, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(
+                                    enabled = !apiTestBusy && baseUrl.startsWith("https://") &&
+                                        model.isNotBlank() && apiKey.isNotBlank(),
+                                    onClick = {
+                                        val candidate = Provider(
+                                            id = "connection-test",
+                                            name = name.trim(),
+                                            baseUrl = baseUrl.trim().trimEnd('/'),
+                                            model = model.trim(),
+                                            apiKey = apiKey
+                                        )
+                                        apiTestBusy = true
+                                        notice = "جارٍ اختبار اتصال API..."
+                                        scope.launch {
+                                            val result = withContext(Dispatchers.IO) {
+                                                runCatching { SurveyBrain().testProvider(candidate) }
+                                            }
+                                            apiTestBusy = false
+                                            notice = result.fold(
+                                                { "نجح اختبار الاتصال: $it" },
+                                                { "فشل اختبار الاتصال: ${it.message ?: "خطأ غير معروف"}" }
+                                            )
+                                        }
+                                    }
+                                ) { Text(if (apiTestBusy) "جارٍ الاختبار..." else "اختبار الاتصال") }
                                 Button(onClick = {
                                     val p = Provider(
                                         id = System.currentTimeMillis().toString(),
@@ -135,7 +166,7 @@ private fun SurveyAgentHome(store: ProviderStore) {
                                         }
                                         name = "Google Gemini"
                                         baseUrl = "https://generativelanguage.googleapis.com/v1beta/openai"
-                                        model = "gemini-3.8-flash"
+                                        model = "gemini-3.5-flash-lite"
                                         apiKey = ""
                                         showForm = false
                                         notice = "تم حفظ المزود. يمكنك تفعيله من قائمته"

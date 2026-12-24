@@ -87,3 +87,11 @@ Chrome Accessibility exposes only the text and controls made available by the pa
 - Multiple providers can be saved and managed in the app.
 - Each provider has an Activate control; the active provider is tried first, with the existing fallback order retained for other configured providers.
 - The active provider ID is stored locally; API keys remain encrypted with Android Keystore.
+
+
+## Phase 1.6 — Gemini 3.5 Flash-Lite and API test
+- Default model: `gemini-3.5-flash-lite` using Google's OpenAI-compatible Chat Completions endpoint.
+- Adds a connection test that sends a short test prompt only; it does not send page text or saved memory.
+- Uses low reasoning effort and JSON response mode for structured answer requests.
+- API keys must be entered by the user and remain encrypted in local app storage. Never commit API keys to Git.
+- Includes a custom adaptive launcher icon.

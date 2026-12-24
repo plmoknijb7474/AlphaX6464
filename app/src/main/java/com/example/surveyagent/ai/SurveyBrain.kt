@@ -68,10 +68,45 @@ class SurveyBrain {
         throw IllegalStateException(lastError)
     }
 
+    /** Connectivity check: sends no page content or user memory. */
+    fun testProvider(provider: Provider): String {
+        require(provider.baseUrl.startsWith("https://")) { "يجب استخدام رابط HTTPS." }
+        require(provider.model.isNotBlank() && provider.apiKey.isNotBlank()) {
+            "أدخل اسم النموذج ومفتاح API."
+        }
+        val body = JsonObject().apply {
+            addProperty("model", provider.model)
+            addProperty("max_tokens", 40)
+            add("messages", gson.toJsonTree(listOf(
+                mapOf("role" to "user", "content" to "Reply with exactly: API_OK")
+            )))
+        }
+        val request = Request.Builder()
+            .url(provider.baseUrl.trimEnd('/') + "/chat/completions")
+            .header("Authorization", "Bearer \${provider.apiKey}")
+            .header("Content-Type", "application/json")
+            .post(gson.toJson(body).toRequestBody("application/json".toMediaType()))
+            .build()
+        client.newCall(request).execute().use { response ->
+            val raw = response.body?.string().orEmpty()
+            if (!response.isSuccessful) {
+                val safeBody = raw.replace(provider.apiKey, "[مخفي]").take(350)
+                throw IllegalStateException("HTTP \${response.code}: \${safeBody.ifBlank { response.message }}")
+            }
+            val root = gson.fromJson(raw, JsonObject::class.java)
+            val content = root.getAsJsonArray("choices")
+                ?.get(0)?.asJsonObject?.getAsJsonObject("message")
+                ?.get("content")?.asString.orEmpty()
+            if (content.isBlank()) throw IllegalStateException("وصل رد فارغ من النموذج.")
+            "وصل رد من \${provider.model}: \${content.take(80)}"
+        }
+    }
+
     private fun callProvider(provider: Provider, system: String, user: String): BrainResult {
         val body = JsonObject().apply {
             addProperty("model", provider.model)
-            addProperty("temperature", 0.1)
+            addProperty("reasoning_effort", "low")
+            add("response_format", gson.toJsonTree(mapOf("type" to "json_object")))
             addProperty("max_tokens", 500)
             add("messages", gson.toJsonTree(listOf(
                 mapOf("role" to "system", "content" to system),
@@ -87,7 +122,7 @@ class SurveyBrain {
 
         client.newCall(request).execute().use { response ->
             val raw = response.body?.string().orEmpty()
-            if (!response.isSuccessful) throw IllegalStateException("HTTP ${response.code}: ${raw.take(300)}")
+            if (!response.isSuccessful) throw IllegalStateException("HTTP ${response.code}: ${raw.replace(provider.apiKey, "[مخفي]").take(350)}")
             val root = gson.fromJson(raw, JsonObject::class.java)
             val content = root.getAsJsonArray("choices")
                 ?.get(0)?.asJsonObject?.getAsJsonObject("message")
