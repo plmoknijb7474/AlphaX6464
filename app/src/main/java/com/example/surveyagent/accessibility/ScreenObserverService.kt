@@ -192,6 +192,26 @@ class ScreenObserverService : AccessibilityService() {
         } catch (_: Exception) { false }
     }
 
+
+    /** Advance only through a visible, enabled control whose complete label is explicitly Next. */
+    fun clickExplicitNext(): Boolean {
+        if (isHumanVerificationVisible()) return false
+        val root = rootInActiveWindow ?: return false
+        val allowed = setOf("next", "next page", "continue", "التالي", "الصفحة التالية", "متابعة")
+        fun locate(node: AccessibilityNodeInfo?, depth: Int): AccessibilityNodeInfo? {
+            if (node == null || depth > 12) return null
+            val label = (node.text?.toString() ?: node.contentDescription?.toString() ?: "").trim().lowercase()
+            if (node.isVisibleToUser && node.isEnabled && node.isClickable && label in allowed) return node
+            for (i in 0 until node.childCount.coerceAtMost(80)) {
+                val found = locate(node.getChild(i), depth + 1)
+                if (found != null) return found
+            }
+            return null
+        }
+        val target = locate(root, 0) ?: return false
+        return try { target.performAction(AccessibilityNodeInfo.ACTION_CLICK) } catch (_: Exception) { false }
+    }
+
     fun scrollForward(): Boolean {
         if (isHumanVerificationVisible()) return false
         val root = rootInActiveWindow ?: return false
