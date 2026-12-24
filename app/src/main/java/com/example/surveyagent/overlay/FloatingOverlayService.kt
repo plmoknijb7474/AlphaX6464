@@ -4,6 +4,8 @@ import android.app.Service
 import android.content.Intent
 import android.graphics.PixelFormat
 import android.os.IBinder
+import android.media.AudioManager
+import android.media.ToneGenerator
 import android.view.Gravity
 import android.view.WindowManager
 import android.view.WindowManager.LayoutParams
@@ -35,9 +37,11 @@ class FloatingOverlayService : Service() {
     private var resultText: TextView? = null
     private var targets: LinearLayout? = null
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private var alertTone: ToneGenerator? = null
 
     override fun onCreate() {
         super.onCreate()
+        alertTone = ToneGenerator(AudioManager.STREAM_NOTIFICATION, 75)
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
         val panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -85,12 +89,13 @@ class FloatingOverlayService : Service() {
         val service = ScreenObserverService.current()
         val page = service?.readVisiblePageText().orEmpty()
         if (page.isBlank()) {
-            toast("لم أستطع قراءة الصفحة. تأكد من تفعيل Accessibility.")
+            alertUser("لم أستطع قراءة الصفحة. تأكد من تفعيل Accessibility.")
             return
         }
         if (service?.isHumanVerificationVisible() == true) {
             resultText?.text = "توقف آمن: ظهر CAPTCHA أو تحقق بشري. أكمل التحقق بنفسك."
             resultText?.tag = null
+            playAttentionTone()
             return
         }
 
@@ -101,6 +106,7 @@ class FloatingOverlayService : Service() {
         if (gate.status != SurveySafetyGate.Status.SAFE_TO_ANALYZE) {
             resultText?.text = "توقف آمن: ${gate.reason}"
             resultText?.tag = null
+            playAttentionTone()
             return
         }
 
@@ -130,6 +136,7 @@ class FloatingOverlayService : Service() {
                 if (result.needsUser || result.confidence < 0.85) {
                     resultText?.text = "بحاجة لمعلومتك حتى لا نخمن:\\n${result.reason}\\n\\nاقتراح غير مؤكد: ${result.answer}"
                     resultText?.tag = null
+                    playAttentionTone()
                 } else if (!exactConfirmedMatch) {
                     if (result.answer.isNotBlank()) {
                         withContext(Dispatchers.IO) {
@@ -144,6 +151,7 @@ class FloatingOverlayService : Service() {
                     }
                     resultText?.text = "اقتراح الذكاء الاصطناعي (غير مؤكد من الذاكرة):\\n${result.answer}\\n\\nحُفظ كاقتراح منفصل فقط. لن يتم إدخاله أو النقر عليه حتى تؤكده بنفسك."
                     resultText?.tag = null
+                    playAttentionTone()
                 } else {
                     // The answer is eligible only because it exactly matches a user-confirmed memory item.
                     resultText?.text = "إجابة مطابقة تماماً للذاكرة المؤكدة (${(result.confidence * 100).toInt()}%). جارٍ إدخالها..."
@@ -151,6 +159,7 @@ class FloatingOverlayService : Service() {
                     if (activeService?.isHumanVerificationVisible() == true) {
                         resultText?.text = "توقف آمن: ظهر تحقق بشري قبل الإدخال."
                         resultText?.tag = null
+                        playAttentionTone()
                         return@launch
                     }
                     val inserted = activeService?.fillFocusedChromeField(result.answer) == true
@@ -163,12 +172,24 @@ class FloatingOverlayService : Service() {
                         else -> "الإجابة مؤكدة، لكن لم يتم العثور على حقل أو خيار مطابق. لم يتم تنفيذ أي إجراء."
                     }
                     resultText?.tag = null
+                    if (!inserted && !clicked) playAttentionTone()
                 }
             } catch (e: Exception) {
                 resultText?.text = "تعذر التحليل بعد تجربة المزودين: ${e.message ?: "خطأ اتصال"}"
                 resultText?.tag = null
+                playAttentionTone()
             }
         }
+    }
+
+    private fun playAttentionTone() {
+        try { alertTone?.startTone(ToneGenerator.TONE_PROP_BEEP, 220) } catch (_: Exception) { }
+    }
+
+    private fun alertUser(message: String) {
+        resultText?.text = message
+        playAttentionTone()
+        toast(message)
     }
 
     private fun extractQuestion(page: String): String {
@@ -217,6 +238,8 @@ class FloatingOverlayService : Service() {
 
     override fun onDestroy() {
         scope.cancel()
+        alertTone?.release()
+        alertTone = null
         overlay?.let { windowManager.removeView(it) }
         overlay = null
         super.onDestroy()
